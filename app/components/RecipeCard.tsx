@@ -136,7 +136,7 @@ const RecipeCardComponent: React.FC<RecipeCardProps> = ({
         return new Date(createdAt);
     };
 
-    const prefetchRecipe = () => {
+    const prefetchRecipe = ({ withImage = true } = {}) => {
         if (locked) return;
         router.prefetch(`/recipe/${recipe.id}`);
 
@@ -148,12 +148,13 @@ const RecipeCardComponent: React.FC<RecipeCardProps> = ({
             staleTime: 60_000,
         });
 
-        if (typeof window !== 'undefined' && recipe.coverImage) {
+        if (withImage && recipe.coverImage) {
             const coverImageSrc = recipe.coverImage;
-            const detailImageVariants = [
-                { sizes: '100vw', quality: 75 },
-                { sizes: '724px', quality: 90 },
-            ];
+            // Only the size the detail page will show on this screen.
+            const detailImageVariants = window.matchMedia('(min-width: 1024px)')
+                .matches
+                ? [{ sizes: '724px', quality: 90 }]
+                : [{ sizes: '100vw', quality: 75 }];
 
             detailImageVariants.forEach(({ sizes, quality }) => {
                 const cacheKey = `${coverImageSrc}|${sizes}|${quality}`;
@@ -267,8 +268,9 @@ const RecipeCardComponent: React.FC<RecipeCardProps> = ({
             onMouseEnter={handleEnter}
             onMouseMove={handleMove}
             onMouseLeave={handleLeave}
-            onFocus={prefetchRecipe}
-            onTouchStart={prefetchRecipe}
+            onFocus={() => prefetchRecipe()}
+            // A touch is often just a scroll, so leave the big image for the tap.
+            onTouchStart={() => prefetchRecipe({ withImage: false })}
             role="button"
             tabIndex={0}
             aria-label={

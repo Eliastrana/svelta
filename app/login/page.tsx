@@ -13,18 +13,19 @@ import {
 } from 'firebase/auth';
 import { auth, provider } from '@/firebase';
 import { ensureUserDocument } from '@/helpers/ensureUserDocument';
+import { setAuthCookie } from '@/helpers/authCookie';
 import Image from 'next/image';
 
 type AuthMode = 'signin' | 'signup';
 
 function getSafeNextPath(): string {
-    if (typeof window === 'undefined') return '/';
+    if (typeof window === 'undefined') return '/feed';
 
     const sp = new URLSearchParams(window.location.search);
-    const next = sp.get('next') || '/';
+    const next = sp.get('next') || '/feed';
 
-    if (!next.startsWith('/')) return '/';
-    if (next.startsWith('/login')) return '/';
+    if (!next.startsWith('/') || next === '/') return '/feed';
+    if (next.startsWith('/login')) return '/feed';
 
     return next;
 }
@@ -39,28 +40,12 @@ function shouldPreferPopup(): boolean {
     );
 }
 
-async function persistSession(token: string) {
-    try {
-        const response = await fetch('/api/auth/session', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ token }),
-        });
-
-        if (!response.ok) {
-            console.error('Could not persist auth session cookie');
-        }
-    } catch (error) {
-        console.error('Error storing auth session cookie', error);
-    }
-}
-
 async function finishLogin(user: User, overrides?: { displayName?: string }) {
     const [, token] = await Promise.all([
         ensureUserDocument(user, overrides),
-        user.getIdToken(true),
+        user.getIdToken(),
     ]);
-    await persistSession(token);
+    setAuthCookie(token);
     window.location.replace(getSafeNextPath());
 }
 
@@ -210,10 +195,9 @@ export default function LoginPage() {
                     trimmedEmail,
                     password
                 );
-                await Promise.all([
-                    updateProfile(result.user, { displayName: trimmedName }),
-                    finishLogin(result.user, { displayName: trimmedName }),
-                ]);
+                // Finish the profile first: finishLogin leaves the page.
+                await updateProfile(result.user, { displayName: trimmedName });
+                await finishLogin(result.user, { displayName: trimmedName });
                 return;
             }
 

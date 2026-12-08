@@ -23,26 +23,31 @@ const urbanist = Urbanist({
 
 const sora = Sora({
     subsets: ['latin'],
+    preload: false,
     variable: '--font-sora',
 });
 
 const spaceGrotesk = Space_Grotesk({
     subsets: ['latin'],
+    preload: false,
     variable: '--font-space-grotesk',
 });
 
 const fraunces = Fraunces({
     subsets: ['latin'],
+    preload: false,
     variable: '--font-fraunces',
 });
 
 const newsreader = Newsreader({
     subsets: ['latin'],
+    preload: false,
     variable: '--font-newsreader',
 });
 
 const syne = Syne({
     subsets: ['latin'],
+    preload: false,
     variable: '--font-syne',
 });
 
@@ -108,11 +113,12 @@ export default function RootLayout({
                 />
                 <meta name="theme-color" content="#f8f4ea" />
 
+                <link rel="preconnect" href="https://fonts.googleapis.com" />
                 <link
-                    rel="stylesheet"
-                    href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0&icon_names=search"
+                    rel="preconnect"
+                    href="https://fonts.gstatic.com"
+                    crossOrigin="anonymous"
                 />
-
                 <link
                     href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined"
                     rel="stylesheet"

@@ -8,6 +8,7 @@ import {
     limit,
     orderBy,
     query,
+    Timestamp,
     where,
 } from 'firebase/firestore';
 import Image from 'next/image';
@@ -127,6 +128,7 @@ async function fetchStoryCreators(opts?: {
                     query(
                         collection(firestore, 'recipes'),
                         where('userId', 'in', chunk),
+                        where('createdAt', '>=', Timestamp.fromMillis(cutoffMs)),
                         orderBy('createdAt', 'desc'),
                         limit(
                             Math.max(
@@ -151,6 +153,7 @@ async function fetchStoryCreators(opts?: {
         const recipesRef = collection(firestore, 'recipes');
         const q = query(
             recipesRef,
+            where('createdAt', '>=', Timestamp.fromMillis(cutoffMs)),
             orderBy('createdAt', 'desc'),
             limit(scanLimit)
         );

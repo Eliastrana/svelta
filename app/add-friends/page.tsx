@@ -210,24 +210,23 @@ const AddFriendsPage: React.FC = () => {
 
             setLoadingTopList(true);
             try {
-                // 1) Following-list (fra ids)
-                const followingUsers = await fetchUsersByIds(currentFollowing);
+                // Followers hentes uten å lagre, via array-contains
+                const [followingUsers, followersUsers, requestUsers] =
+                    await Promise.all([
+                        fetchUsersByIds(currentFollowing),
+                        fetchFollowersForUid(uid),
+                        fetchUsersByIds(incomingRequests),
+                    ]);
                 setFollowingList(followingUsers);
-
-                // 2) Followers-list (uten å lagre) via array-contains
-                const followersUsers = await fetchFollowersForUid(uid);
                 setFollowersList(followersUsers);
+                setRequestList(requestUsers);
 
-                // 3) Friends = intersection mellom currentFollowing og followersIds
+                // Friends = de du følger som også følger deg
                 const followersIds = new Set(followersUsers.map((u) => u.uid));
                 const friendsIds = currentFollowing.filter((id) =>
                     followersIds.has(id)
                 );
-                const friendsUsers = await fetchUsersByIds(friendsIds);
-                setFriendsList(friendsUsers);
-
-                const requestUsers = await fetchUsersByIds(incomingRequests);
-                setRequestList(requestUsers);
+                setFriendsList(await fetchUsersByIds(friendsIds));
             } catch (err) {
                 console.error('Error building top lists:', err);
             } finally {

@@ -18,24 +18,22 @@ export async function fetchRecipesByUsers(userIds: string[]): Promise<Recipe[]> 
         chunks.push(userIds.slice(i, i + 10));
     }
 
-    const recipes: Recipe[] = [];
-
-    for (const chunk of chunks) {
-        const snap = await getDocs(
-            query(
-                collection(db, 'recipes'),
-                where('userId', 'in', chunk),
-                orderBy('createdAt', 'desc')
+    const snaps = await Promise.all(
+        chunks.map((chunk) =>
+            getDocs(
+                query(
+                    collection(db, 'recipes'),
+                    where('userId', 'in', chunk),
+                    orderBy('createdAt', 'desc')
+                )
             )
-        );
+        )
+    );
 
-        snap.forEach((docSnap) => {
-            recipes.push({
-                id: docSnap.id,
-                ...(docSnap.data() as Omit<Recipe, 'id'>),
-            });
-        });
-    }
-
-    return recipes;
+    return snaps.flatMap((snap) =>
+        snap.docs.map((docSnap) => ({
+            id: docSnap.id,
+            ...(docSnap.data() as Omit<Recipe, 'id'>),
+        }))
+    );
 }

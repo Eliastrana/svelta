@@ -31,7 +31,6 @@ import {
 } from '@/helpers/collectionHelpers';
 import { useCollectionSummaries } from '@/hooks/collections/useCollectionSummaries';
 import { deleteUserAccountAndActivityWithOptions } from '@/helpers/deleteUserAccount';
-import { ensureUserDocument } from '@/helpers/ensureUserDocument';
 import {
     FollowState,
     getFollowState,
@@ -237,13 +236,6 @@ const FollowersModal: React.FC<{
         </AppModal>
     );
 };
-
-// Run on every auth-state change to bootstrap user data
-auth.onAuthStateChanged(async (user) => {
-    if (user) {
-        await ensureUserDocument(user);
-    }
-});
 
 const ProfileSkeleton: React.FC = () => {
     return (
@@ -1171,14 +1163,17 @@ const UserProfile: React.FC = () => {
 
         (async () => {
             try {
-                const snap = await getDoc(doc(firestore, 'users', id));
+                const viewerId = auth.currentUser?.uid;
+                const [snap, meSnap] = await Promise.all([
+                    getDoc(doc(firestore, 'users', id)),
+                    viewerId
+                        ? getDoc(doc(firestore, 'users', viewerId))
+                        : null,
+                ]);
                 if (snap.exists()) setUserData(snap.data() as UserData);
                 else setUserData(null);
 
-                if (auth.currentUser) {
-                    const meSnap = await getDoc(
-                        doc(firestore, 'users', auth.currentUser.uid)
-                    );
+                if (auth.currentUser && meSnap) {
                     const meData = meSnap.exists()
                         ? (meSnap.data() as UserData)
                         : null;

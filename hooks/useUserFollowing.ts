@@ -1,26 +1,17 @@
 'use client';
-import { useEffect, useState } from 'react';
-import { firestore } from '@/firebase';
-import { doc, getDoc } from 'firebase/firestore';
+import { useQuery } from '@tanstack/react-query';
+import { fetchUserData } from '@/helpers/fetchUserData';
 
+const NOBODY: string[] = [];
+
+/** Shows the cached list at once, and refreshes it in the background. */
 export function useUserFollowing(uid: string): string[] {
-    const [following, setFollowing] = useState<string[]>([]);
+    const { data } = useQuery({
+        queryKey: ['viewerFollowing', uid],
+        queryFn: async () => (await fetchUserData(uid))?.following ?? NOBODY,
+        enabled: Boolean(uid),
+        staleTime: 0,
+    });
 
-    useEffect(() => {
-        if (!uid) {
-            setFollowing([]);
-            return;
-        }
-        const fetchFollowing = async () => {
-            const userDocRef = doc(firestore, 'users', uid);
-            const docSnap = await getDoc(userDocRef);
-            if (docSnap.exists()) {
-                const data = docSnap.data();
-                setFollowing(data.following || []);
-            }
-        };
-        fetchFollowing();
-    }, [uid]);
-
-    return following;
+    return data ?? NOBODY;
 }

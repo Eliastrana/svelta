@@ -2,6 +2,8 @@ import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
     images: {
+        // Uploads get a new URL when replaced, so optimized copies can live long.
+        minimumCacheTTL: 60 * 60 * 24 * 31,
         remotePatterns: [
             {
                 protocol: 'https',

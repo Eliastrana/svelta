@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
+import { cache } from 'react';
 
 import { canViewRecipe } from '@/helpers/recipeVisibility';
 import { adminAuth, adminDb } from '@/lib/firebaseAdmin';
@@ -179,12 +180,18 @@ function normalizeRecipe(
     };
 }
 
-async function fetchRecipeSnapshot(recipeId: string): Promise<Recipe | null> {
-    const snap = await adminDb.collection('recipes').doc(recipeId).get();
-    if (!snap.exists) return null;
+// Cached per request: both the metadata and the page need the recipe.
+const fetchRecipeSnapshot = cache(
+    async (recipeId: string): Promise<Recipe | null> => {
+        const snap = await adminDb.collection('recipes').doc(recipeId).get();
+        if (!snap.exists) return null;
 
-    return normalizeRecipe(snap.id, snap.data() as Record<string, unknown>);
-}
+        return normalizeRecipe(
+            snap.id,
+            snap.data() as Record<string, unknown>
+        );
+    }
+);
 
 async function getViewerUidFromCookieToken() {
     const cookieStore = await cookies();
@@ -262,15 +269,17 @@ export async function generateMetadata({
 
 export default async function Page({ params }: PageProps) {
     const { id } = await params;
-    const [recipe, viewerUid] = await Promise.all([
-        fetchRecipeSnapshot(id),
-        getViewerUidFromCookieToken(),
-    ]);
-    const viewerFollowing = await getViewerFollowingIds(viewerUid);
-    const initialRecipe =
-        recipe && canViewRecipe(recipe, viewerUid, viewerFollowing)
-            ? recipe
-            : null;
+    const recipe = await fetchRecipeSnapshot(id);
+
+    // Only a private recipe needs to know who is asking.
+    let initialRecipe = recipe;
+    if (recipe && recipe.visibility === 'private') {
+        const viewerUid = await getViewerUidFromCookieToken();
+        const viewerFollowing = await getViewerFollowingIds(viewerUid);
+        if (!canViewRecipe(recipe, viewerUid, viewerFollowing)) {
+            initialRecipe = null;
+        }
+    }
 
     return <RecipeDetailClient id={id} initialRecipe={initialRecipe} />;
 }

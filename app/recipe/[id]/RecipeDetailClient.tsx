@@ -37,7 +37,7 @@ type NavigatorWithWakeLock = Navigator & {
     };
 };
 
-const RecipeDetailSkeleton: React.FC = () => {
+export const RecipeDetailSkeleton: React.FC = () => {
     return (
         <div className="min-h-screen bg-[#fbfaf4] pb-20 animate-pulse">
             <div className="mx-auto grid max-w-[1190px] gap-5 px-4 py-4 lg:grid-cols-[438px_minmax(0,1fr)]">
@@ -554,7 +554,7 @@ const RecipeDetailClient: React.FC<Props> = ({ id, initialRecipe }) => {
                                     alt={`${recipe.title} cover`}
                                     fill
                                     className="object-cover"
-                                    priority
+                                    fetchPriority="high"
                                     sizes="100vw"
                                     quality={75}
                                 />
@@ -706,7 +706,7 @@ const RecipeDetailClient: React.FC<Props> = ({ id, initialRecipe }) => {
                                     alt={`${recipe.title} cover`}
                                     fill
                                     className="object-cover"
-                                    priority
+                                    fetchPriority="high"
                                     sizes="724px"
                                     quality={90}
                                 />

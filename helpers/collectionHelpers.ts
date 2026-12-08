@@ -166,12 +166,15 @@ export async function fetchCollectionRecipes(collectionId: string) {
         collection(db, 'collectionsRecipes', collectionId, 'recipes')
     );
 
+    const recipeSnaps = await Promise.all(
+        snap.docs.map((refDoc) =>
+            getDoc(refDoc.data().recipeRef as DocumentReference)
+        )
+    );
+
     const results: { recipe: Recipe }[] = [];
 
-    for (const refDoc of snap.docs) {
-        const recipeRef = refDoc.data().recipeRef as DocumentReference;
-        const recipeSnap = await getDoc(recipeRef);
-
+    for (const recipeSnap of recipeSnaps) {
         if (recipeSnap.exists()) {
             // Avoid duplicating the `id` key when spreading
             const data = recipeSnap.data() as Omit<Recipe, 'id'>;

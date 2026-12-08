@@ -2,19 +2,21 @@
 
 import React from 'react';
 import { useRouter } from 'next/navigation';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import {
+    useInfiniteQuery,
+    useQuery,
+    useQueryClient,
+} from '@tanstack/react-query';
 import { QueryDocumentSnapshot } from 'firebase/firestore';
 import { motion } from 'framer-motion';
-import { onAuthStateChanged } from 'firebase/auth';
 
 import MostActiveCreators from '@/app/components/MostActiveCreators';
 import NotificationsButton from '@/app/components/NotificationsButton';
 import OnboardingIntro from '@/app/components/OnboardingIntro';
 import RecipeCard from '@/app/components/RecipeCard';
-import { auth } from '@/firebase';
 import { Recipe } from '@/app/types/Recipe';
 import { UserDoc } from '@/hooks/useUserData';
-import { useAuthUser } from '@/hooks/useAuthUser';
+import { useAuthReady, useAuthUser } from '@/hooks/useAuthUser';
 import { useUserFollowing } from '@/hooks/useUserFollowing';
 import { ensureUserDocument } from '@/helpers/ensureUserDocument';
 import { fetchFollowedRecipes } from '@/helpers/fetchFollowedRecipies';
@@ -87,58 +89,30 @@ export default function FeedPageClient() {
     const router = useRouter();
     const user = useAuthUser();
 
-    const [authReady, setAuthReady] = React.useState(false);
+    const authReady = useAuthReady();
     const [activeFeed, setActiveFeed] = React.useState<Feed>('popular');
     const [search, setSearch] = React.useState('');
-    const [viewerProfile, setViewerProfile] = React.useState<UserDoc | null>(
-        null
-    );
-    const [showOnboarding, setShowOnboarding] = React.useState(false);
-    const [onboardingResolved, setOnboardingResolved] = React.useState(false);
 
+    const queryClient = useQueryClient();
     const following = useUserFollowing(user?.uid ?? '');
     const isLoggedIn = Boolean(user?.uid);
-
-    React.useEffect(() => {
-        const unsubscribe = onAuthStateChanged(auth, () => {
-            setAuthReady(true);
-        });
-
-        return () => unsubscribe();
-    }, []);
 
     React.useEffect(() => {
         if (!authReady || user) return;
         router.replace('/welcome');
     }, [authReady, router, user]);
 
-    React.useEffect(() => {
-        let cancelled = false;
-
-        const loadViewerProfile = async () => {
-            if (!user) {
-                setViewerProfile(null);
-                setShowOnboarding(false);
-                setOnboardingResolved(true);
-                return;
-            }
-
-            setOnboardingResolved(false);
-            const result = await ensureUserDocument(user);
-            if (cancelled) return;
-
-            const nextProfile = result.data as UserDoc;
-            setViewerProfile(nextProfile);
-            setShowOnboarding(nextProfile.hasCompletedOnboarding === false);
-            setOnboardingResolved(true);
-        };
-
-        void loadViewerProfile();
-
-        return () => {
-            cancelled = true;
-        };
-    }, [user]);
+    // Cached for the whole visit, so only the first load of the feed waits.
+    const viewerProfileKey = ['viewerProfile', user?.uid ?? ''];
+    const { data: viewerProfile = null, isLoading: loadingViewerProfile } =
+        useQuery<UserDoc | null>({
+            queryKey: viewerProfileKey,
+            queryFn: async () =>
+                (await ensureUserDocument(user!)).data as UserDoc,
+            enabled: Boolean(user),
+            staleTime: Infinity,
+            gcTime: Infinity,
+        });
 
     const followsNobody = isLoggedIn && following.length === 0;
     const followsSomebody = isLoggedIn && following.length > 0;
@@ -269,12 +243,10 @@ export default function FeedPageClient() {
         placeholderData: (prev) => prev ?? {},
     });
 
-    const shouldBlockHome = Boolean(user && !onboardingResolved);
-    const shouldShowOnboarding = Boolean(
-        user && showOnboarding && viewerProfile
-    );
+    const shouldShowOnboarding =
+        viewerProfile?.hasCompletedOnboarding === false;
 
-    if (!authReady || (!user && !onboardingResolved)) {
+    if (!authReady) {
         return <FullPageLoader />;
     }
 
@@ -282,7 +254,7 @@ export default function FeedPageClient() {
         return <FullPageLoader label="Sender deg videre…" />;
     }
 
-    if (shouldBlockHome) {
+    if (loadingViewerProfile) {
         return <FullPageLoader />;
     }
 
@@ -306,12 +278,14 @@ export default function FeedPageClient() {
                     viewerProfile.isProfilePrivate
                 )}
                 onComplete={(next) => {
-                    setViewerProfile((prev) => ({
-                        ...(prev ?? {}),
-                        ...next,
-                    }));
-                    setShowOnboarding(false);
-                    setOnboardingResolved(true);
+                    queryClient.setQueryData<UserDoc | null>(
+                        viewerProfileKey,
+                        (prev) => ({
+                            ...(prev ?? {}),
+                            ...next,
+                            hasCompletedOnboarding: true,
+                        })
+                    );
                 }}
             />
         );

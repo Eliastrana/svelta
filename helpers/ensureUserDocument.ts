@@ -21,12 +21,15 @@ export async function ensureUserDocument(
 
     if (docSnap.exists()) {
         const existingData = docSnap.data();
-        await syncPublicUserProfile(user.uid, {
+        // Only keeps the public mirror up to date, so nobody waits for it.
+        void syncPublicUserProfile(user.uid, {
             name: existingData.name || preferredDisplayName,
             photoURL: existingData.photoURL || preferredPhotoURL,
             favoriteFood: existingData.favoriteFood || '',
             backgroundPhotoURL: existingData.backgroundPhotoURL || '',
             profileThemeId: existingData.profileThemeId || '',
+        }).catch((error) => {
+            console.error('Could not sync public profile:', error);
         });
 
         return {

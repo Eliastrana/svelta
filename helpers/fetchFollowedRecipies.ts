@@ -36,20 +36,25 @@ export async function fetchFollowedRecipes(
         chunks.push(followingIds.slice(i, i + 10));
     }
 
-    const raws: RawRecipe[] = [];
-    for (const chunk of chunks) {
-        const q = query(
-            collection(db, 'recipes'),
-            where('userId', 'in', chunk),
-            orderBy('createdAt', 'desc'),
-            limit(perChunkLimit)
-        );
+    const snaps = await Promise.all(
+        chunks.map((chunk) =>
+            getDocs(
+                query(
+                    collection(db, 'recipes'),
+                    where('userId', 'in', chunk),
+                    orderBy('createdAt', 'desc'),
+                    limit(perChunkLimit)
+                )
+            )
+        )
+    );
 
-        const snap = await getDocs(q);
-        snap.forEach((d) => {
-            raws.push({ id: d.id, ...(d.data() as Omit<Recipe, 'id'>) });
-        });
-    }
+    const raws: RawRecipe[] = snaps.flatMap((snap) =>
+        snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<Recipe, 'id'>),
+        }))
+    );
 
     return raws
         .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt))
