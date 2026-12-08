@@ -4,10 +4,10 @@ export function setAuthCookie(token: string) {
     document.cookie = [
         `yourAuthToken=${token}`,
         `Path=/`,
-        // Sett litt lenger enn 1 time så middleware ikke “flapper”.
-        // NB: Dette er kun en presence-check hos deg (ikke verifisering),
-        // så sikkerheten kommer egentlig fra Firebase-reglene dine.
-        `Max-Age=${60 * 60 * 24 * 7}`, // 7 dager
+        // Dette er kun en presence-check (ikke verifisering), så sikkerheten
+        // kommer fra Firebase-reglene. Lang levetid, slik at den varer like
+        // lenge som selve innloggingen. Utlogging fjerner den.
+        `Max-Age=${60 * 60 * 24 * 400}`,
         isHttps ? `SameSite=None` : `SameSite=Lax`,
         isHttps ? `Secure` : ``,
     ]

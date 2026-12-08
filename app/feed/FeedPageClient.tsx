@@ -298,19 +298,11 @@ export default function FeedPageClient() {
             </div>
 
             <div className="mb-3">
-                {activeFeed === 'popular' ||
-                (activeFeed === 'following' && following.length > 0) ? (
-                    <MostActiveCreators
-                        mode={
-                            activeFeed === 'following' ? 'following' : 'popular'
-                        }
-                        followingIds={
-                            activeFeed === 'following' ? following : []
-                        }
-                        viewerUid={user.uid}
-                        storyWindowHours={24 * 30}
-                    />
-                ) : null}
+                <MostActiveCreators
+                    followingIds={following}
+                    viewerUid={user.uid}
+                    storyWindowHours={24 * 30}
+                />
             </div>
 
             <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">

@@ -26,6 +26,12 @@ export default function AuthSync() {
             if (user) {
                 const token = await user.getIdToken(); // refresher automatisk via Firebase
                 setAuthCookie(token);
+
+                // The server only sees the cookie. If it had lapsed, a
+                // signed-in cook lands on the welcome page: move them on.
+                if (window.location.pathname === '/welcome') {
+                    window.location.replace('/feed');
+                }
             } else {
                 clearCookie();
             }

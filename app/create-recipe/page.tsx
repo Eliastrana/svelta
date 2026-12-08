@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
 import { auth, firestore, storage } from '@/firebase';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { compressImage } from '@/helpers/compressImage';
 import { CookingStep } from '@/app/types/CookingStep';
 import { normalizeIngredientAmountInput } from '@/helpers/ingredientAmountParser';
 import { generateStepIngredientMentions } from '@/helpers/generateStepIngredientMentions';
@@ -1089,7 +1090,10 @@ const CreateRecipe = () => {
                     storage,
                     `recipe-covers/${user.uid}-${Date.now()}-${coverImageFile.name}`
                 );
-                const snapshot = await uploadBytes(imageRef, coverImageFile);
+                const snapshot = await uploadBytes(
+                    imageRef,
+                    await compressImage(coverImageFile)
+                );
                 coverImageUrl = await getDownloadURL(snapshot.ref);
             }
 
@@ -1104,7 +1108,7 @@ const CreateRecipe = () => {
                         );
                         const snapshot = await uploadBytes(
                             imageRef,
-                            s.imageFile
+                            await compressImage(s.imageFile)
                         );
                         imageUrl = await getDownloadURL(snapshot.ref);
                     }

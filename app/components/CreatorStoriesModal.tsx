@@ -2,18 +2,8 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import {
-    collection,
-    getDocs,
-    limit,
-    orderBy,
-    query,
-    where,
-} from 'firebase/firestore';
-import { firestore } from '@/firebase';
 import AppModal from '@/app/components/AppModal';
-import Image from 'next/image';
-import { canViewRecipe } from '@/helpers/recipeVisibility';
+import Image, { getImageProps } from 'next/image';
 
 type CreatorLite = {
     uid: string;
@@ -21,14 +11,11 @@ type CreatorLite = {
     photoURL?: string;
 };
 
-type StoryRecipe = {
+export type StoryRecipe = {
     id: string;
-    userId: string;
     title: string;
     description?: string;
     coverImage?: string;
-    createdAt?: unknown;
-    visibility?: string;
 };
 
 type Props = {
@@ -39,106 +26,27 @@ type Props = {
     onCreatorViewed?: (uid: string) => void;
 
     autoAdvanceMs?: number; // default 10s
-    maxRecipesPerCreator?: number; // default 25
-    storyWindowHours?: number;
-    viewerUid?: string;
-    followingIds?: string[];
+    recipesByUid: Record<string, StoryRecipe[]>;
 };
 
-function toMillis(value: unknown): number {
-    if (
-        value &&
-        typeof value === 'object' &&
-        'toMillis' in value &&
-        typeof (value as { toMillis: () => number }).toMillis === 'function'
-    ) {
-        return (value as { toMillis: () => number }).toMillis();
-    }
-    if (value instanceof Date) return value.getTime();
-    if (typeof value === 'number') return value;
-    if (typeof value === 'string') {
-        const date = new Date(value);
-        return Number.isNaN(date.getTime()) ? 0 : date.getTime();
-    }
-    return 0;
-}
+// The preload has to ask for the same optimized file the story will show.
+const STORY_IMAGE = { sizes: '(max-width: 768px) 100vw, 768px', quality: 70 };
 
-async function fetchCreatorRecipes(
-    uid: string,
-    maxRecipes: number,
-    opts: {
-        storyWindowHours: number;
-        viewerUid?: string;
-        followingIds?: string[];
-    }
-): Promise<StoryRecipe[]> {
-    const q = query(
-        collection(firestore, 'recipes'),
-        where('userId', '==', uid),
-        orderBy('createdAt', 'desc'),
-        limit(maxRecipes)
-    );
+function preloadImages(urls: Array<string | undefined>) {
+    urls.forEach((url) => {
+        if (!url) return;
 
-    const snap = await getDocs(q);
-    const cutoffMs = Date.now() - opts.storyWindowHours * 60 * 60 * 1000;
-
-    return snap.docs
-        .map((d) => {
-            const data = d.data() as {
-                userId?: string;
-                title?: string;
-                description?: string;
-                coverImage?: string;
-                createdAt?: unknown;
-                visibility?: string;
-            };
-
-            return {
-                id: d.id,
-                userId: (data.userId ?? uid) as string,
-                title: (data.title ?? 'Oppskrift') as string,
-                description: data.description,
-                coverImage: data.coverImage,
-                createdAt: data.createdAt,
-                visibility: data.visibility,
-            };
-        })
-        .filter((recipe) => toMillis(recipe.createdAt) >= cutoffMs)
-        .filter((recipe) =>
-            canViewRecipe(recipe, opts.viewerUid, opts.followingIds ?? [])
-        );
-}
-
-/* ---------- fast placeholder (shimmer blur) ---------- */
-const toBase64 = (str: string) =>
-    typeof window === 'undefined'
-        ? Buffer.from(str).toString('base64')
-        : window.btoa(str);
-
-const shimmer = (w: number, h: number) => `
-<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" xmlns="http://www.w3.org/2000/svg">
-  <defs>
-    <linearGradient id="g">
-      <stop stop-color="#0b1220" offset="20%"/>
-      <stop stop-color="#141c2e" offset="50%"/>
-      <stop stop-color="#0b1220" offset="70%"/>
-    </linearGradient>
-  </defs>
-  <rect width="${w}" height="${h}" fill="#0b1220"/>
-  <rect id="r" width="${w}" height="${h}" fill="url(#g)"/>
-  <animate xlink:href="#r" attributeName="x" from="-${w}" to="${w}" dur="1.2s" repeatCount="indefinite"  />
-</svg>`;
-
-const blurDataURL = `data:image/svg+xml;base64,${toBase64(shimmer(900, 1200))}`;
-
-function preloadImages(urls: Array<string | undefined | null>) {
-    if (typeof window === 'undefined') return;
-
-    urls.filter(Boolean).forEach((url) => {
+        const { props } = getImageProps({
+            alt: '',
+            src: url,
+            fill: true,
+            ...STORY_IMAGE,
+        });
         const img = new window.Image();
         img.decoding = 'async';
-        img.loading = 'eager';
-        img.src = url as string;
+        if (props.sizes) img.sizes = props.sizes;
+        if (props.srcSet) img.srcset = props.srcSet;
+        img.src = props.src;
     });
 }
 
@@ -149,10 +57,7 @@ const CreatorStoriesModal: React.FC<Props> = ({
     onClose,
     onCreatorViewed,
     autoAdvanceMs = 10_000,
-    maxRecipesPerCreator = 25,
-    storyWindowHours = 24 * 30,
-    viewerUid,
-    followingIds = [],
+    recipesByUid,
 }) => {
     const router = useRouter();
     const closeWithAnimRef = useRef<() => void>(() => {});
@@ -166,12 +71,6 @@ const CreatorStoriesModal: React.FC<Props> = ({
     const [creatorIndex, setCreatorIndex] =
         useState<number>(initialCreatorIndex);
     const [recipeIndex, setRecipeIndex] = useState<number>(0);
-
-    // cache: uid -> recipes
-    const [recipesByUid, setRecipesByUid] = useState<
-        Record<string, StoryRecipe[]>
-    >({});
-    const [loadingUid, setLoadingUid] = useState<string>('');
 
     const creator = creators[creatorIndex];
     const currentUid = creator?.uid ?? '';
@@ -187,11 +86,9 @@ const CreatorStoriesModal: React.FC<Props> = ({
     // const imgSrc = currentRecipe?.coverImageStory ?? currentRecipe?.coverImage;
     const imgSrc = currentRecipe?.coverImage;
 
-    // ✅ never show black: fade in when image is actually ready
-    const [imgLoaded, setImgLoaded] = useState(false);
-    useEffect(() => {
-        setImgLoaded(false);
-    }, [imgSrc, currentUid, recipeIndex, creatorIndex]);
+    // Tied to the source, so a new story never inherits the last one's state.
+    const [loadedSrc, setLoadedSrc] = useState('');
+    const imgLoaded = Boolean(imgSrc) && loadedSrc === imgSrc;
 
     // reset when opening
     useEffect(() => {
@@ -272,81 +169,21 @@ const CreatorStoriesModal: React.FC<Props> = ({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [open, creatorIndex, recipeIndex, currentUid]);
 
-    // fetch current + prefetch next creator
-    useEffect(() => {
-        if (!open) return;
-        if (!currentUid) return;
-
-        let cancelled = false;
-
-        const ensure = async (uid: string) => {
-            if (recipesByUid[uid]) return;
-
-            setLoadingUid(uid);
-            try {
-                const list = await fetchCreatorRecipes(
-                    uid,
-                    maxRecipesPerCreator,
-                    {
-                        storyWindowHours,
-                        viewerUid,
-                        followingIds,
-                    }
-                );
-                if (cancelled) return;
-                setRecipesByUid((prev) => ({ ...prev, [uid]: list }));
-            } finally {
-                if (!cancelled) setLoadingUid('');
-            }
-        };
-
-        void ensure(currentUid);
-
-        const nextCreator = creators[creatorIndex + 1];
-        if (nextCreator?.uid) void ensure(nextCreator.uid);
-
-        return () => {
-            cancelled = true;
-        };
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [
-        open,
-        currentUid,
-        creatorIndex,
-        creators,
-        maxRecipesPerCreator,
-        storyWindowHours,
-        viewerUid,
-        followingIds,
-    ]);
-
-    // ✅ Prefetch images (raw URLs) so browser cache is warm
+    // Warm up what a tap in either direction would show next.
     useEffect(() => {
         if (!open) return;
 
-        const nextRecipe = recipes[recipeIndex + 1];
-        const prevRecipe = recipes[recipeIndex - 1];
-
-        const nextCreatorUid = creators[creatorIndex + 1]?.uid;
-        const nextCreatorFirst = nextCreatorUid
-            ? recipesByUid[nextCreatorUid]?.[0]
-            : undefined;
+        const firstCover = (index: number) =>
+            recipesByUid[creators[index]?.uid ?? '']?.[0]?.coverImage;
 
         preloadImages([
-            imgSrc,
-            nextRecipe?.coverImage,
-            prevRecipe?.coverImage,
-            nextCreatorFirst?.coverImage,
+            recipes[recipeIndex + 1]?.coverImage,
+            recipes[recipeIndex + 2]?.coverImage,
+            recipes[recipeIndex - 1]?.coverImage,
+            firstCover(creatorIndex + 1),
+            firstCover(creatorIndex - 1),
         ]);
-    }, [
-        open,
-        creatorIndex,
-        creators,
-        recipesByUid,
-        recipes,
-        recipeIndex,
-        imgSrc,
-    ]);
+    }, [open, creatorIndex, creators, recipesByUid, recipes, recipeIndex]);
 
     // auto advance
     useEffect(() => {
@@ -358,25 +195,6 @@ const CreatorStoriesModal: React.FC<Props> = ({
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [open, creatorIndex, recipeIndex, autoAdvanceMs]);
-
-    // if creator has 0 recipes after load → jump/close
-    useEffect(() => {
-        if (!open) return;
-        if (!currentUid) return;
-        if (loadingUid === currentUid) return;
-
-        const list = recipesByUid[currentUid];
-        if (!list) return; // not loaded yet
-        if (list.length > 0) return;
-
-        const nextIdx = creatorIndex + 1;
-        if (nextIdx >= creators.length) closeWithAnim();
-        else {
-            setCreatorIndex(nextIdx);
-            setRecipeIndex(0);
-        }
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [open, creatorIndex, currentUid, recipesByUid, loadingUid]);
 
     if (!open) return null;
 
@@ -478,11 +296,9 @@ const CreatorStoriesModal: React.FC<Props> = ({
                                             {name}
                                         </p>
                                         <p className="text-[11px] text-white/70">
-                                            {loadingUid === currentUid
-                                                ? 'Laster…'
-                                                : recipes.length > 0
-                                                  ? `${recipeIndex + 1}/${recipes.length}`
-                                                  : ''}
+                                            {recipes.length > 0
+                                                ? `${recipeIndex + 1}/${recipes.length}`
+                                                : ''}
                                         </p>
                                     </div>
                                 </div>
@@ -509,23 +325,18 @@ const CreatorStoriesModal: React.FC<Props> = ({
                                         <div className="absolute inset-0 bg-gradient-to-b from-slate-900 via-slate-800 to-black" />
 
                                         <Image
+                                            key={imgSrc}
                                             src={imgSrc}
                                             alt={
                                                 currentRecipe?.title ??
                                                 'Oppskrift'
                                             }
                                             fill
-                                            sizes="(max-width: 768px) 100vw, 768px"
-                                            quality={70}
+                                            {...STORY_IMAGE}
                                             priority
-                                            placeholder="blur"
-                                            blurDataURL={blurDataURL}
-                                            loading="eager"
-                                            onLoadingComplete={() =>
-                                                setImgLoaded(true)
-                                            }
+                                            onLoad={() => setLoadedSrc(imgSrc)}
                                             className={[
-                                                'object-cover transition-opacity duration-300',
+                                                'object-cover transition-opacity duration-150',
                                                 imgLoaded
                                                     ? 'opacity-100'
                                                     : 'opacity-0',

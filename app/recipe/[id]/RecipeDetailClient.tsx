@@ -509,40 +509,6 @@ const RecipeDetailClient: React.FC<Props> = ({ id, initialRecipe }) => {
                                 {recipe.description}
                             </p>
                         )}
-
-                        <div className="mt-5 flex flex-wrap items-center gap-3">
-                            <div className="flex -space-x-3">
-                                {authorEntries.map((author, index) => (
-                                    <div
-                                        key={`${author.uid}-${index}`}
-                                        className="relative h-11 w-11 overflow-hidden rounded-full ring-2 ring-[#f2f1e8]"
-                                    >
-                                        {author.photoURL ? (
-                                            <Image
-                                                src={author.photoURL}
-                                                alt={author.name}
-                                                fill
-                                                sizes="44px"
-                                                className="object-cover"
-                                            />
-                                        ) : (
-                                            <div className="grid h-full w-full place-items-center bg-[#deded0] text-[18px]">
-                                                🧑‍🍳
-                                            </div>
-                                        )}
-                                    </div>
-                                ))}
-                            </div>
-
-                            <div className="min-w-0">
-                                <p className="text-xs font-semibold uppercase tracking-wide text-[#496444]">
-                                    Kokker
-                                </p>
-                                <p className="text-sm font-medium text-[#12340d] [overflow-wrap:anywhere]">
-                                    {allAuthorNames.join(', ')}
-                                </p>
-                            </div>
-                        </div>
                     </section>
 
                     {/* Mobile image */}

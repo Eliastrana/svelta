@@ -16,23 +16,21 @@ import Image from 'next/image';
 import { firestore } from '@/firebase';
 import { fetchManyUsers } from '@/helpers/fetchManyUsers';
 import { UserDoc } from '@/hooks/useUserData';
-import CreatorStoriesModal from '@/app/components/CreatorStoriesModal';
-import { normalizeRecipeVisibility } from '@/helpers/recipeVisibility';
+import CreatorStoriesModal, {
+    StoryRecipe,
+} from '@/app/components/CreatorStoriesModal';
 
 type StoryCreator = {
     uid: string;
-    recipeCount: number;
     latestCreatedAtMs: number;
+    recipes: StoryRecipe[]; // newest first
 };
-type FeedMode = 'popular' | 'following';
-type RecipeMinimal = {
+type RecipeMinimal = Omit<StoryRecipe, 'id'> & {
     userId: string;
     createdAt?: unknown;
-    visibility?: string;
 };
 
 type MostActiveCreatorsProps = {
-    mode?: FeedMode;
     followingIds?: string[];
     viewerUid?: string;
     storyWindowHours?: number;
@@ -58,111 +56,60 @@ function toMillis(value: unknown): number {
     return 0;
 }
 
-async function fetchStoryCreators(opts?: {
-    mode?: FeedMode;
-    followingIds?: string[];
-    viewerUid?: string;
-    scanLimit?: number;
-    storyWindowHours?: number;
-}): Promise<StoryCreator[]> {
-    const mode = opts?.mode ?? 'popular';
-    const scanLimit = opts?.scanLimit ?? 400;
-    const storyWindowHours = opts?.storyWindowHours ?? 24 * 30;
+const MAX_RECIPES_PER_CREATOR = 25;
+const SCAN_LIMIT = 400;
+
+/** Stories come only from the viewer and the cooks the viewer follows. */
+async function fetchStoryCreators(
+    uids: string[],
+    storyWindowHours: number
+): Promise<StoryCreator[]> {
+    if (uids.length === 0) return [];
+
     const cutoffMs = Date.now() - storyWindowHours * 60 * 60 * 1000;
+    const chunks: string[][] = [];
+    for (let i = 0; i < uids.length; i += 10) {
+        chunks.push(uids.slice(i, i + 10));
+    }
+
+    const snapshots = await Promise.all(
+        chunks.map((chunk) =>
+            getDocs(
+                query(
+                    collection(firestore, 'recipes'),
+                    where('userId', 'in', chunk),
+                    where('createdAt', '>=', Timestamp.fromMillis(cutoffMs)),
+                    orderBy('createdAt', 'desc'),
+                    limit(Math.max(10, Math.ceil(SCAN_LIMIT / chunks.length)))
+                )
+            )
+        )
+    );
 
     const storyCreators = new Map<string, StoryCreator>();
 
-    const accumulate = (recipes: RecipeMinimal[], includePrivate: boolean) => {
-        recipes.forEach((recipe) => {
-            const createdAtMs = toMillis(recipe.createdAt);
-            if (createdAtMs < cutoffMs) return;
-            if (
-                !includePrivate &&
-                normalizeRecipeVisibility(recipe.visibility) !== 'public'
-            )
-                return;
-
-            const uid = (recipe.userId || '').trim();
+    snapshots.forEach((snap) => {
+        snap.docs.forEach((d) => {
+            const data = d.data() as RecipeMinimal;
+            const uid = (data.userId || '').trim();
             if (!uid) return;
 
-            const existing = storyCreators.get(uid);
-            if (existing) {
-                storyCreators.set(uid, {
-                    uid,
-                    recipeCount: existing.recipeCount + 1,
-                    latestCreatedAtMs: Math.max(
-                        existing.latestCreatedAtMs,
-                        createdAtMs
-                    ),
-                });
-                return;
-            }
-
-            storyCreators.set(uid, {
+            const creator = storyCreators.get(uid) ?? {
                 uid,
-                recipeCount: 1,
-                latestCreatedAtMs: createdAtMs,
+                latestCreatedAtMs: toMillis(data.createdAt),
+                recipes: [],
+            };
+            storyCreators.set(uid, creator);
+
+            if (creator.recipes.length >= MAX_RECIPES_PER_CREATOR) return;
+            creator.recipes.push({
+                id: d.id,
+                title: data.title ?? 'Oppskrift',
+                description: data.description,
+                coverImage: data.coverImage,
             });
         });
-    };
-
-    if (mode === 'following') {
-        const followingIds = Array.from(
-            new Set(
-                [...(opts?.followingIds ?? []), opts?.viewerUid].filter(
-                    (value): value is string =>
-                        typeof value === 'string' && value.trim().length > 0
-                )
-            )
-        );
-        if (followingIds.length === 0) return [];
-
-        const chunks: string[][] = [];
-        for (let i = 0; i < followingIds.length; i += 10) {
-            chunks.push(followingIds.slice(i, i + 10));
-        }
-
-        const snapshots = await Promise.all(
-            chunks.map((chunk) =>
-                getDocs(
-                    query(
-                        collection(firestore, 'recipes'),
-                        where('userId', 'in', chunk),
-                        where('createdAt', '>=', Timestamp.fromMillis(cutoffMs)),
-                        orderBy('createdAt', 'desc'),
-                        limit(
-                            Math.max(
-                                10,
-                                Math.ceil(
-                                    scanLimit / Math.max(1, chunks.length)
-                                )
-                            )
-                        )
-                    )
-                )
-            )
-        );
-
-        snapshots.forEach((snap) => {
-            accumulate(
-                snap.docs.map((d) => d.data() as RecipeMinimal),
-                true
-            );
-        });
-    } else {
-        const recipesRef = collection(firestore, 'recipes');
-        const q = query(
-            recipesRef,
-            where('createdAt', '>=', Timestamp.fromMillis(cutoffMs)),
-            orderBy('createdAt', 'desc'),
-            limit(scanLimit)
-        );
-        const snap = await getDocs(q);
-        accumulate(
-            snap.docs.map((d) => d.data() as RecipeMinimal),
-            false
-        );
-    }
+    });
 
     return Array.from(storyCreators.values()).sort(
         (a, b) => b.latestCreatedAtMs - a.latestCreatedAtMs
@@ -285,7 +232,6 @@ function StoryAvatar(props: {
 }
 
 export default function MostActiveCreators({
-    mode = 'popular',
     followingIds = [],
     viewerUid,
     storyWindowHours = 24 * 30,
@@ -316,16 +262,22 @@ export default function MostActiveCreators({
         StoryCreator[],
         Error
     >({
-        queryKey: ['storyCreators', mode, storyWindowHours, uniqueFollowingIds],
+        queryKey: [
+            'storyCreators',
+            viewerUid,
+            storyWindowHours,
+            uniqueFollowingIds,
+        ],
         queryFn: () =>
-            fetchStoryCreators({
-                mode,
-                followingIds: uniqueFollowingIds,
-                viewerUid,
-                scanLimit: 400,
-                storyWindowHours,
-            }),
-        enabled: mode === 'popular' || uniqueFollowingIds.length > 0,
+            fetchStoryCreators(
+                Array.from(
+                    new Set(
+                        [...uniqueFollowingIds, viewerUid ?? ''].filter(Boolean)
+                    )
+                ),
+                storyWindowHours
+            ),
+        enabled: Boolean(viewerUid),
         placeholderData: (prev) => prev ?? [],
         staleTime: 5 * 60 * 1000,
         gcTime: 30 * 60 * 1000,
@@ -383,6 +335,14 @@ export default function MostActiveCreators({
                 ])
             ),
         [topCreatorsWithOwnFirst]
+    );
+
+    const recipesByUid = React.useMemo(
+        () =>
+            Object.fromEntries(
+                topCreators.map((creator) => [creator.uid, creator.recipes])
+            ),
+        [topCreators]
     );
 
     const markCreatorSeen = React.useCallback(
@@ -483,10 +443,7 @@ export default function MostActiveCreators({
                 onClose={() => setStoriesOpen(false)}
                 onCreatorViewed={markCreatorSeen}
                 autoAdvanceMs={10000}
-                maxRecipesPerCreator={25}
-                storyWindowHours={storyWindowHours}
-                viewerUid={viewerUid}
-                followingIds={uniqueFollowingIds}
+                recipesByUid={recipesByUid}
             />
 
             <style jsx>{`

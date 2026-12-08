@@ -208,7 +208,6 @@ const AddFriendsPage: React.FC = () => {
         const buildLists = async () => {
             if (!uid || !followingReady) return;
 
-            setLoadingTopList(true);
             try {
                 // Followers hentes uten å lagre, via array-contains
                 const [followingUsers, followersUsers, requestUsers] =
@@ -418,12 +417,16 @@ const AddFriendsPage: React.FC = () => {
         );
     };
 
-    const TopRow = ({ u }: { u: UserSearchResult }) => (
-        <div className="flex items-center justify-between border-b border-[#ece8da] py-3 last:border-b-0">
+    // A render function, so avatars aren't remounted on every keystroke.
+    const renderRow = (u: UserSearchResult, keyPrefix: string) => (
+        <div
+            key={`${keyPrefix}-${u.uid}`}
+            className="flex items-center justify-between gap-3 border-b border-[#ece8da] py-3 last:border-b-0"
+        >
             <button
                 type="button"
                 onClick={() => router.push(`/user/${u.uid}`)}
-                className="flex items-center gap-3 text-left"
+                className="flex min-w-0 items-center gap-3 text-left"
             >
                 <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-full bg-[#eef3e4]">
                     {u.photoURL ? (
@@ -440,7 +443,9 @@ const AddFriendsPage: React.FC = () => {
                         </div>
                     )}
                 </div>
-                <span className="font-medium text-[#12340d]">{u.name}</span>
+                <span className="truncate font-medium text-[#12340d]">
+                    {u.name}
+                </span>
             </button>
 
             {uid === u.uid ? (
@@ -451,306 +456,205 @@ const AddFriendsPage: React.FC = () => {
         </div>
     );
 
-    const topList =
-        activeTab === 'friends'
-            ? friendsList
-            : activeTab === 'following'
-              ? followingList
-              : followersList;
-
-    const activeCount =
-        activeTab === 'friends'
-            ? friendsList.length
-            : activeTab === 'following'
-              ? followingList.length
-              : followersList.length;
+    const tabs: Array<{
+        key: FriendsTab;
+        label: string;
+        users: UserSearchResult[];
+        emptyTitle: string;
+        emptyText: string;
+    }> = [
+        {
+            key: 'friends',
+            label: 'Venner',
+            users: friendsList,
+            emptyTitle: 'Ingen venner enda.',
+            emptyText: 'Når dere følger hverandre, dukker de opp her.',
+        },
+        {
+            key: 'following',
+            label: 'Følger',
+            users: followingList,
+            emptyTitle: 'Du følger ingen enda.',
+            emptyText: 'Søk etter noen over for å komme i gang.',
+        },
+        {
+            key: 'followers',
+            label: 'Følgere',
+            users: followersList,
+            emptyTitle: 'Ingen følger deg enda.',
+            emptyText: 'Del profilen din for å få flere følgere.',
+        },
+    ];
+    const activeTabIndex = tabs.findIndex((tab) => tab.key === activeTab);
+    const active = tabs[activeTabIndex];
     const topListPending = !followingReady || loadingTopList;
-    const showRequestsCard = Boolean(
-        currentUserDoc?.isProfilePrivate || requestList.length > 0
+    const isSearching = trimmed.length > 0;
+
+    const spinner = (label: string) => (
+        <div className="flex min-h-[220px] flex-col items-center justify-center gap-4 text-slate-600">
+            <div className="h-10 w-10 animate-spin rounded-full border-4 border-[var(--accent-soft)] border-t-[var(--accent)]" />
+            <p className="text-sm font-medium">{label}</p>
+        </div>
+    );
+
+    const notice = (title: string, text?: string) => (
+        <div className="rounded-xl bg-[#f8f6ed] p-5 text-center text-[#496444]">
+            <p className="font-medium">{title}</p>
+            {text ? (
+                <p className="mt-2 text-sm text-[#6c8765]">{text}</p>
+            ) : null}
+        </div>
     );
 
     return (
         <div className="min-h-screen pb-24">
-            <div className="mx-auto max-w-4xl px-4 py-6 space-y-5">
-                {showRequestsCard ? (
-                    <div className="rounded-xl border border-[#e4e1d3] bg-white/95 shadow-sm">
-                        <div className="p-4">
-                            <div className="mb-4 flex items-center justify-between gap-3">
-                                <div>
-                                    <h2 className="text-base font-semibold text-[#12340d]">
-                                        Følgeforespørsler
-                                    </h2>
-                                    <p className="mt-1 text-sm text-[#6c8765]">
-                                        {currentUserDoc?.isProfilePrivate
-                                            ? 'Private profiler må godkjenne nye følgere.'
-                                            : 'Ventende forespørsler til profilen din.'}
-                                    </p>
-                                </div>
-                                <div className="rounded-full bg-[#f5f3e8] px-3 py-1 text-sm font-semibold text-[#496444]">
-                                    {requestList.length}
-                                </div>
-                            </div>
+            <div className="mx-auto max-w-4xl px-4 py-6">
+                <div className="rounded-xl border border-[#e4e1d3] bg-white/95 p-4 shadow-sm">
+                    <input
+                        type="search"
+                        aria-label="Søk etter kokker"
+                        placeholder="Søk etter kokker..."
+                        value={searchTerm}
+                        onChange={(e) => setSearchTerm(e.target.value)}
+                        className="w-full rounded-full border border-[#d9dfcf] bg-[#fbfaf4] px-4 py-3 text-[#12340d] placeholder:text-[#6c8765] focus:outline-none focus:ring-2 focus:ring-[var(--accent-soft)]"
+                    />
 
-                            {topListPending ? (
-                                <div className="flex min-h-[120px] items-center justify-center">
-                                    <div className="h-8 w-8 animate-spin rounded-full border-4 border-[var(--accent-soft)] border-t-[var(--accent)]" />
-                                </div>
-                            ) : requestList.length === 0 ? (
-                                <div className="rounded-xl bg-[#f8f6ed] p-5 text-center text-[#496444]">
-                                    Ingen ventende forespørsler akkurat nå.
-                                </div>
-                            ) : (
-                                <div className="space-y-3">
-                                    {requestList.map((u) => (
-                                        <div
-                                            key={`request-${u.uid}`}
-                                            className="flex items-center justify-between gap-3 rounded-xl border border-[#ece8da] px-3 py-3"
-                                        >
-                                            <button
-                                                type="button"
-                                                onClick={() =>
-                                                    router.push(
-                                                        `/user/${u.uid}`
-                                                    )
-                                                }
-                                                className="flex min-w-0 items-center gap-3 text-left"
-                                            >
-                                                <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-full bg-[#eef3e4]">
-                                                    {u.photoURL ? (
-                                                        <Image
-                                                            src={u.photoURL}
-                                                            alt={u.name}
-                                                            fill
-                                                            sizes="40px"
-                                                            className="object-cover"
-                                                        />
-                                                    ) : (
-                                                        <div className="grid h-full w-full place-items-center text-[#6c8765]">
-                                                            🧑‍🍳
-                                                        </div>
-                                                    )}
-                                                </div>
-                                                <div className="min-w-0">
-                                                    <p className="truncate font-medium text-[#12340d]">
-                                                        {u.name}
-                                                    </p>
-                                                    <p className="text-sm text-[#6c8765]">
-                                                        Vil følge deg
-                                                    </p>
-                                                </div>
-                                            </button>
-
-                                            <div className="flex shrink-0 items-center gap-2">
-                                                <button
-                                                    type="button"
-                                                    onClick={() =>
-                                                        handleRequestResponse(
-                                                            u.uid,
-                                                            false
-                                                        )
-                                                    }
-                                                    className="rounded-full bg-slate-100 px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-200"
-                                                >
-                                                    Avslå
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    onClick={() =>
-                                                        handleRequestResponse(
-                                                            u.uid,
-                                                            true
-                                                        )
-                                                    }
-                                                    className="rounded-full bg-[var(--accent-strong)] px-3 py-2 text-sm font-semibold text-[#12340d] transition hover:bg-[var(--accent)]"
-                                                >
-                                                    Godkjenn
-                                                </button>
-                                            </div>
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
+                    {isSearching ? (
+                        <div className="mt-3">
+                            {trimmed.length < 3
+                                ? notice('Skriv minst tre bokstaver.')
+                                : loadingSearch
+                                  ? spinner('Leter etter kokker…')
+                                  : results.length === 0
+                                    ? notice('Ingen kokker funnet.')
+                                    : results.map((u) =>
+                                          renderRow(u, 'search')
+                                      )}
                         </div>
-                    </div>
-                ) : null}
+                    ) : (
+                        <>
+                            {requestList.length > 0 ? (
+                                <div className="mt-5">
+                                    <h2 className="mb-3 text-sm font-semibold text-[#12340d]">
+                                        Følgeforespørsler ({requestList.length})
+                                    </h2>
+                                    <div className="space-y-3">
+                                        {requestList.map((u) => (
+                                            <div
+                                                key={`request-${u.uid}`}
+                                                className="flex items-center justify-between gap-3 rounded-xl border border-[#ece8da] px-3 py-3"
+                                            >
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        router.push(
+                                                            `/user/${u.uid}`
+                                                        )
+                                                    }
+                                                    className="flex min-w-0 items-center gap-3 text-left"
+                                                >
+                                                    <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-full bg-[#eef3e4]">
+                                                        {u.photoURL ? (
+                                                            <Image
+                                                                src={u.photoURL}
+                                                                alt={u.name}
+                                                                fill
+                                                                sizes="40px"
+                                                                className="object-cover"
+                                                            />
+                                                        ) : (
+                                                            <div className="grid h-full w-full place-items-center text-[#6c8765]">
+                                                                🧑‍🍳
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                    <div className="min-w-0">
+                                                        <p className="truncate font-medium text-[#12340d]">
+                                                            {u.name}
+                                                        </p>
+                                                        <p className="text-sm text-[#6c8765]">
+                                                            Vil følge deg
+                                                        </p>
+                                                    </div>
+                                                </button>
 
-                <div className="rounded-xl border border-[#e4e1d3] bg-white/95 shadow-sm">
-                    <div className="p-4">
-                        <div className="mb-4 flex items-center justify-between gap-3">
-                            <div className="relative inline-flex w-full max-w-md rounded-full border border-slate-200 bg-slate-100/70 p-1 shadow-inner">
+                                                <div className="flex shrink-0 items-center gap-2">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            handleRequestResponse(
+                                                                u.uid,
+                                                                false
+                                                            )
+                                                        }
+                                                        className="rounded-full bg-slate-100 px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-200"
+                                                    >
+                                                        Avslå
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            handleRequestResponse(
+                                                                u.uid,
+                                                                true
+                                                            )
+                                                        }
+                                                        className="rounded-full bg-[var(--accent-strong)] px-3 py-2 text-sm font-semibold text-[#12340d] transition hover:bg-[var(--accent)]"
+                                                    >
+                                                        Godkjenn
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            ) : null}
+
+                            <div className="relative mt-5 flex w-full rounded-full border border-slate-200 bg-slate-100/70 p-1 shadow-inner">
                                 <div
                                     className="absolute top-1 left-1 h-[calc(100%-0.5rem)] rounded-full bg-white shadow-sm ring-1 ring-slate-100 transition-transform duration-300 ease-out"
                                     style={{
                                         width: 'calc((100% - 0.5rem) / 3)',
-                                        transform:
-                                            activeTab === 'friends'
-                                                ? 'translateX(0%)'
-                                                : activeTab === 'following'
-                                                  ? 'translateX(100%)'
-                                                  : 'translateX(200%)',
+                                        transform: `translateX(${activeTabIndex * 100}%)`,
                                     }}
                                 />
 
-                                <button
-                                    type="button"
-                                    onClick={() => setActiveTab('friends')}
-                                    className={`relative z-10 flex-1 py-2 text-sm font-semibold transition-colors focus:outline-none ${
-                                        activeTab === 'friends'
-                                            ? 'text-slate-900'
-                                            : 'text-slate-500 hover:text-slate-700'
-                                    }`}
-                                >
-                                    Venner
-                                </button>
-
-                                <button
-                                    type="button"
-                                    onClick={() => setActiveTab('following')}
-                                    className={`relative z-10 flex-1 py-2 text-sm font-semibold transition-colors focus:outline-none ${
-                                        activeTab === 'following'
-                                            ? 'text-slate-900'
-                                            : 'text-slate-500 hover:text-slate-700'
-                                    }`}
-                                >
-                                    Følger
-                                </button>
-
-                                <button
-                                    type="button"
-                                    onClick={() => setActiveTab('followers')}
-                                    className={`relative z-10 flex-1 py-2 text-sm font-semibold transition-colors focus:outline-none ${
-                                        activeTab === 'followers'
-                                            ? 'text-slate-900'
-                                            : 'text-slate-500 hover:text-slate-700'
-                                    }`}
-                                >
-                                    Følgere
-                                </button>
-                            </div>
-
-                            <div className="rounded-full bg-[#f5f3e8] px-3 py-1 text-sm font-semibold text-[#496444]">
-                                {activeCount}
-                            </div>
-                        </div>
-
-                        {topListPending ? (
-                            <div className="flex min-h-[220px] items-center justify-center">
-                                <div className="flex flex-col items-center gap-4 text-slate-600">
-                                    <div className="h-10 w-10 animate-spin rounded-full border-4 border-[var(--accent-soft)] border-t-[var(--accent)]" />
-                                    <p className="text-sm font-medium">
-                                        Laster venner…
-                                    </p>
-                                </div>
-                            </div>
-                        ) : topList.length === 0 ? (
-                            <div className="rounded-xl bg-[#f8f6ed] p-5 text-center text-[#496444]">
-                                <p className="font-medium">
-                                    {activeTab === 'friends'
-                                        ? 'Ingen venner enda.'
-                                        : activeTab === 'following'
-                                          ? 'Du følger ingen enda.'
-                                          : 'Ingen følger deg enda.'}
-                                </p>
-                                <p className="mt-2 text-sm text-[#6c8765]">
-                                    {activeTab === 'friends'
-                                        ? 'Når dere følger hverandre, dukker de opp her.'
-                                        : activeTab === 'following'
-                                          ? 'Søk etter noen under for å komme i gang.'
-                                          : 'Del profilen din for å få flere følgere.'}
-                                </p>
-                            </div>
-                        ) : (
-                            <div className="max-h-[40vh] overflow-y-auto">
-                                {topList.map((u) => (
-                                    <TopRow
-                                        key={`${activeTab}-${u.uid}`}
-                                        u={u}
-                                    />
-                                ))}
-                            </div>
-                        )}
-                    </div>
-                </div>
-
-                <div className="rounded-xl border border-[#e4e1d3] bg-white/95 shadow-sm">
-                    <div className="p-4">
-                        <label className="mb-4 block">
-                            <span className="mb-2 block text-sm font-semibold text-[#12340d]">
-                                Søk etter kokker
-                            </span>
-                            <input
-                                type="text"
-                                placeholder="Søk etter navn..."
-                                value={searchTerm}
-                                onChange={(e) => setSearchTerm(e.target.value)}
-                                className="w-full rounded-xl border border-[#d9dfcf] bg-[#fbfaf4] px-4 py-3 text-[#12340d] placeholder:text-[#6c8765] focus:outline-none focus:ring-2 focus:ring-[var(--accent-soft)]"
-                            />
-                        </label>
-
-                        {loadingSearch ? (
-                            <div className="flex min-h-[220px] items-center justify-center">
-                                <div className="flex flex-col items-center gap-4 text-slate-600">
-                                    <div className="h-10 w-10 animate-spin rounded-full border-4 border-[var(--accent-soft)] border-t-[var(--accent)]" />
-                                    <p className="text-sm font-medium">
-                                        Leter etter kokker…
-                                    </p>
-                                </div>
-                            </div>
-                        ) : trimmed.length < 3 ? (
-                            <div className="rounded-xl bg-[#f8f6ed] p-5 text-center text-sm text-[#496444]">
-                                Skriv minst tre bokstaver for å søke etter
-                                venner.
-                            </div>
-                        ) : results.length === 0 ? (
-                            <div className="rounded-xl bg-[#f8f6ed] p-5 text-center text-sm text-[#496444]">
-                                Ingen kokker funnet.
-                            </div>
-                        ) : (
-                            <div className="max-h-[60vh] overflow-y-auto">
-                                {results.map((u) => (
-                                    <div
-                                        key={u.uid}
-                                        className="flex items-center justify-between border-b border-[#ece8da] py-3 last:border-b-0"
+                                {tabs.map((tab) => (
+                                    <button
+                                        key={tab.key}
+                                        type="button"
+                                        onClick={() => setActiveTab(tab.key)}
+                                        aria-pressed={activeTab === tab.key}
+                                        className={`relative z-10 flex-1 py-2 text-sm font-semibold transition-colors ${
+                                            activeTab === tab.key
+                                                ? 'text-slate-900'
+                                                : 'text-slate-500 hover:text-slate-700'
+                                        }`}
                                     >
-                                        <button
-                                            type="button"
-                                            onClick={() =>
-                                                router.push(`/user/${u.uid}`)
-                                            }
-                                            className="flex items-center gap-3 text-left"
-                                        >
-                                            <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-full bg-[#eef3e4]">
-                                                {u.photoURL ? (
-                                                    <Image
-                                                        src={u.photoURL}
-                                                        alt={u.name}
-                                                        fill
-                                                        sizes="40px"
-                                                        className="object-cover"
-                                                    />
-                                                ) : (
-                                                    <div className="grid h-full w-full place-items-center text-[#6c8765]">
-                                                        🧑‍🍳
-                                                    </div>
-                                                )}
-                                            </div>
-                                            <span className="font-medium text-[#12340d]">
-                                                {u.name}
+                                        {tab.label}
+                                        {topListPending ? null : (
+                                            <span className="ml-1.5 font-normal text-[#6c8765]">
+                                                {tab.users.length}
                                             </span>
-                                        </button>
-
-                                        {uid === u.uid ? (
-                                            <span className="text-sm text-[#6c8765]">
-                                                Deg
-                                            </span>
-                                        ) : (
-                                            <FollowButton targetUser={u} />
                                         )}
-                                    </div>
+                                    </button>
                                 ))}
                             </div>
-                        )}
-                    </div>
+
+                            <div className="mt-3">
+                                {topListPending
+                                    ? spinner('Laster venner…')
+                                    : active.users.length === 0
+                                      ? notice(
+                                            active.emptyTitle,
+                                            active.emptyText
+                                        )
+                                      : active.users.map((u) =>
+                                            renderRow(u, active.key)
+                                        )}
+                            </div>
+                        </>
+                    )}
                 </div>
             </div>
         </div>
